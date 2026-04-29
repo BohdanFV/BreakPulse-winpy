@@ -1,0 +1,18 @@
+[project]
+name = "pc-balance-break-timer"
+version = "1.0.0"
+description = "Windows click-through break reminder overlay that tracks active PC work time and reminds you to rest."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["windows", "python", "tkinter", "automation", "productivity", "break-reminder", "overlay", "click-through"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: Microsoft :: Windows",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Desktop Environment",
+  "Topic :: Utilities",
+]
+
+[tool.ruff]
+line-length = 100
