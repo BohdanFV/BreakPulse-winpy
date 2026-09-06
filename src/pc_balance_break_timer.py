@@ -31,7 +31,7 @@ if os.name != "nt":
 import winsound  # noqa: E402  # Windows-only module
 
 APP_NAME = "PC Balance Break Timer"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 # =============================================================================
@@ -39,21 +39,21 @@ APP_VERSION = "1.0.0"
 # =============================================================================
 
 # After this many seconds without mouse/keyboard input, the app treats the time as rest.
-# Default: 60 seconds.
-IDLE_AFTER_SECONDS = 60
+# Default: 30 seconds.
+IDLE_AFTER_SECONDS = 30
 
-# Accumulated active load before the soft warning appears. Default: 50 minutes.
-WORK_LIMIT_SECONDS = 50 * 60
+# Accumulated active load before the soft warning appears. Default: 30 minutes.
+WORK_LIMIT_SECONDS = 30 * 60
 
-# Maximum continuous active time before the hard warning appears. Default: 90 minutes.
-HARD_CONTINUOUS_LIMIT_SECONDS = 90 * 60
+# Maximum continuous active time before the hard warning appears. Default: 60 minutes.
+HARD_CONTINUOUS_LIMIT_SECONDS = 60 * 60
 
 # Rest decreases accumulated load faster than real time.
-# Example: 50 minutes of work / 3.5 ≈ 14-15 minutes of rest to reset the load.
-REST_COEFFICIENT = 3.5
+# Example: 50 minutes of work / 2 ≈ 25 minutes of rest to reset the load.
+REST_COEFFICIENT = 2
 
 # Do not replay the alert sound more often than this.
-ALERT_REPEAT_SECONDS = 90
+ALERT_REPEAT_SECONDS = 60
 
 # Hide the warning and stop sound immediately when the user becomes idle/resting.
 SHOW_WARNING_ONLY_WHILE_ACTIVE = True
@@ -62,8 +62,9 @@ STOP_SOUND_WHEN_WARNING_HIDDEN = True
 # Main loop update interval. 1000 ms is enough for a timer and keeps CPU usage low.
 UPDATE_INTERVAL_MS = 1000
 
-# Writing JSON state every second is unnecessary and can cause extra CPU/disk activity.
-STATE_SAVE_INTERVAL_SECONDS = 30
+# Write JSON state periodically only when this value is greater than zero.
+# Set to 0 to completely disable periodic state saving.
+STATE_SAVE_INTERVAL_SECONDS = 600
 
 
 # =============================================================================
@@ -103,9 +104,9 @@ MESSAGES = {
         "continuous": "Непрерывно",
         "reset_hint": "Чтобы обнулить: примерно {time} отдыха",
         "break_warning": "⚠ Пора сделать перерыв",
-        "hard_warning": "⛔ Слишком долго без нормального перерыва",
+        "hard_warning": "⛔ Слишком долго без нормальной перерыва",
         "break_warning_simple": "ПОРА СДЕЛАТЬ ПЕРЕРЫВ",
-        "hard_warning_simple": "СЛИШКОМ ДОЛГО БЕЗ НОРМАЛЬНОГО ПЕРЕРЫВА",
+        "hard_warning_simple": "СЛИШКОМ ДОЛГО БЕЗ НОРМАЛЬНОЙ ПЕРЕРЫВА",
     },
 }
 
@@ -199,7 +200,7 @@ CLICK_THROUGH_REFRESH_SECONDS = 30
 # CUSTOM_ALERT_WAV = "assets/my_alert.wav"
 # CUSTOM_ALERT_WAV = r"C:\Sounds\alert.wav"
 # Leave empty to use the generated built-in alert.
-CUSTOM_ALERT_WAV = ""
+CUSTOM_ALERT_WAV = "assets/wefgf-warning-423632.wav"
 
 # Some audio devices sleep and may miss the first milliseconds of a sound.
 # The silent warm-up helps with that, but it is synchronous. Disable it if you
@@ -213,9 +214,15 @@ AUDIO_WARMUP_INTERVAL_SECONDS = 180
 # =============================================================================
 
 SCRIPT_PATH = Path(__file__).resolve()
+
 # Works both inside a GitHub project (src/pc_balance_break_timer.py)
 # and as a single standalone .py file.
-PROJECT_DIR = SCRIPT_PATH.parents[1] if SCRIPT_PATH.parent.name.lower() == "src" else SCRIPT_PATH.parent
+PROJECT_DIR = (
+    SCRIPT_PATH.parents[1]
+    if SCRIPT_PATH.parent.name.lower() == "src"
+    else SCRIPT_PATH.parent
+)
+
 DATA_DIR = PROJECT_DIR / "data"
 ASSETS_DIR = PROJECT_DIR / "assets"
 
@@ -262,7 +269,22 @@ HWND_TOPMOST = wintypes.HWND(-1)
 WM_NCHITTEST = 0x0084
 HTTRANSPARENT = -1
 
-LONG_PTR = ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long
+# Windows session/power messages.
+WM_QUERYENDSESSION = 0x0011
+WM_ENDSESSION = 0x0016
+WM_POWERBROADCAST = 0x0218
+
+# Power broadcast event values.
+PBT_APMSUSPEND = 0x0004
+PBT_APMRESUMEAUTOMATIC = 0x0012
+PBT_APMRESUMESUSPEND = 0x0007
+
+LONG_PTR = (
+    ctypes.c_longlong
+    if ctypes.sizeof(ctypes.c_void_p) == 8
+    else ctypes.c_long
+)
+
 WNDPROC = ctypes.WINFUNCTYPE(
     ctypes.c_long,
     wintypes.HWND,
@@ -271,16 +293,34 @@ WNDPROC = ctypes.WINFUNCTYPE(
     wintypes.LPARAM,
 )
 
-GetWindowLongPtr = user32.GetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user32.GetWindowLongW
-SetWindowLongPtr = user32.SetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user32.SetWindowLongW
+GetWindowLongPtr = (
+    user32.GetWindowLongPtrW
+    if ctypes.sizeof(ctypes.c_void_p) == 8
+    else user32.GetWindowLongW
+)
+
+SetWindowLongPtr = (
+    user32.SetWindowLongPtrW
+    if ctypes.sizeof(ctypes.c_void_p) == 8
+    else user32.SetWindowLongW
+)
 
 GetWindowLongPtr.argtypes = [wintypes.HWND, ctypes.c_int]
 GetWindowLongPtr.restype = LONG_PTR
-SetWindowLongPtr.argtypes = [wintypes.HWND, ctypes.c_int, LONG_PTR]
+
+SetWindowLongPtr.argtypes = [
+    wintypes.HWND,
+    ctypes.c_int,
+    LONG_PTR,
+]
 SetWindowLongPtr.restype = LONG_PTR
+
 
 _original_wndprocs: dict[int, int] = {}
 _passthrough_wndprocs: dict[int, WNDPROC] = {}
+
+_system_original_wndprocs: dict[int, int] = {}
+_system_wndprocs: dict[int, WNDPROC] = {}
 
 
 class LASTINPUTINFO(ctypes.Structure):
@@ -306,13 +346,17 @@ def get_idle_seconds() -> float:
 def _hex_to_colorref(hex_color: str) -> int:
     """Convert '#rrggbb' to Windows COLORREF: 0x00bbggrr."""
     value = hex_color.strip()
+
     if value.startswith("#"):
         value = value[1:]
+
     if len(value) != 6:
         return 0
+
     r = int(value[0:2], 16)
     g = int(value[2:4], 16)
     b = int(value[4:6], 16)
+
     return r | (g << 8) | (b << 16)
 
 
@@ -327,7 +371,9 @@ def _get_root_hwnd(widget: tk.Misc) -> wintypes.HWND | None:
         # the main loop; forcing Tk to flush layout work can cost CPU.
         hwnd = wintypes.HWND(int(widget.winfo_id()))
         root_hwnd = user32.GetAncestor(hwnd, GA_ROOT)
+
         return wintypes.HWND(root_hwnd) if root_hwnd else hwnd
+
     except Exception:
         return None
 
@@ -341,15 +387,21 @@ def _enum_child_hwnds(parent_hwnd: wintypes.HWND) -> list[wintypes.HWND]:
     result: list[wintypes.HWND] = []
 
     try:
-        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        enum_proc_type = ctypes.WINFUNCTYPE(
+            wintypes.BOOL,
+            wintypes.HWND,
+            wintypes.LPARAM,
+        )
 
         @enum_proc_type
         def enum_proc(child_hwnd, _lparam):
             if child_hwnd:
                 result.append(wintypes.HWND(child_hwnd))
+
             return True
 
         user32.EnumChildWindows(parent_hwnd, enum_proc, 0)
+
     except Exception:
         pass
 
@@ -359,23 +411,35 @@ def _enum_child_hwnds(parent_hwnd: wintypes.HWND) -> list[wintypes.HWND]:
 def _subclass_hittest_transparent(hwnd: wintypes.HWND) -> None:
     """Make a native window answer HTTRANSPARENT during hit testing."""
     hwnd_int = _hwnd_int(hwnd)
+
     if not hwnd_int or hwnd_int in _passthrough_wndprocs:
         return
 
     try:
         old_proc = GetWindowLongPtr(hwnd, GWL_WNDPROC)
+
         if not old_proc:
             return
 
         def proc(h, msg, w_param, l_param, _hwnd_int=hwnd_int):
             if msg == WM_NCHITTEST:
                 return HTTRANSPARENT
+
             old = _original_wndprocs.get(_hwnd_int)
+
             if old:
-                return user32.CallWindowProcW(old, h, msg, w_param, l_param)
+                return user32.CallWindowProcW(
+                    old,
+                    h,
+                    msg,
+                    w_param,
+                    l_param,
+                )
+
             return 0
 
         new_proc = WNDPROC(proc)
+
         _original_wndprocs[hwnd_int] = old_proc
         _passthrough_wndprocs[hwnd_int] = new_proc
 
@@ -384,6 +448,7 @@ def _subclass_hittest_transparent(hwnd: wintypes.HWND) -> None:
             GWL_WNDPROC,
             LONG_PTR(ctypes.cast(new_proc, ctypes.c_void_p).value),
         )
+
     except Exception:
         pass
 
@@ -409,11 +474,16 @@ def _apply_passthrough_styles_to_hwnd(
             style &= ~WS_EX_TRANSPARENT
             style &= ~WS_EX_NOACTIVATE
 
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, LONG_PTR(style))
+        SetWindowLongPtr(
+            hwnd,
+            GWL_EXSTYLE,
+            LONG_PTR(style),
+        )
 
         if is_top_level:
             flags = LWA_ALPHA
             color_key = 0
+
             if transparent_color:
                 flags |= LWA_COLORKEY
                 color_key = _hex_to_colorref(transparent_color)
@@ -432,8 +502,13 @@ def _apply_passthrough_styles_to_hwnd(
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED
+                | SWP_SHOWWINDOW,
             )
+
     except Exception:
         pass
 
@@ -453,6 +528,7 @@ def make_window_click_through(
     while the mouse moves over the overlay, especially when a warning is shown.
     """
     root_hwnd = _get_root_hwnd(widget)
+
     if not root_hwnd:
         return
 
@@ -465,8 +541,10 @@ def make_window_click_through(
     )
 
     child_hwnds: list[wintypes.HWND] = []
+
     if APPLY_CLICK_THROUGH_TO_CHILD_WINDOWS:
         child_hwnds = _enum_child_hwnds(root_hwnd)
+
         for child_hwnd in child_hwnds:
             _apply_passthrough_styles_to_hwnd(
                 child_hwnd,
@@ -477,11 +555,16 @@ def make_window_click_through(
     if enabled and USE_HITTEST_SUBCLASS_FALLBACK:
         # Optional compatibility fallback. Disabled by default for CPU efficiency.
         _subclass_hittest_transparent(root_hwnd)
+
         for child_hwnd in child_hwnds:
             _subclass_hittest_transparent(child_hwnd)
 
 
-def make_warning_window_click_through(widget: tk.Misc, *, enabled: bool) -> None:
+def make_warning_window_click_through(
+    widget: tk.Misc,
+    *,
+    enabled: bool,
+) -> None:
     """Make the warning top-level window click-through with minimal CPU cost.
 
     Important details:
@@ -495,6 +578,7 @@ def make_warning_window_click_through(widget: tk.Misc, *, enabled: bool) -> None
       can increase CPU usage while the mouse moves over the overlay.
     """
     root_hwnd = _get_root_hwnd(widget)
+
     if not root_hwnd:
         return
 
@@ -508,7 +592,11 @@ def make_warning_window_click_through(widget: tk.Misc, *, enabled: bool) -> None
             style &= ~WS_EX_TRANSPARENT
             style &= ~WS_EX_NOACTIVATE
 
-        SetWindowLongPtr(root_hwnd, GWL_EXSTYLE, LONG_PTR(style))
+        SetWindowLongPtr(
+            root_hwnd,
+            GWL_EXSTYLE,
+            LONG_PTR(style),
+        )
 
         # Keep the overlay topmost without forcing a show operation.
         # SWP_SHOWWINDOW is intentionally not used here: if a delayed reapply happens
@@ -520,8 +608,12 @@ def make_warning_window_click_through(widget: tk.Misc, *, enabled: bool) -> None
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            SWP_NOMOVE
+            | SWP_NOSIZE
+            | SWP_NOACTIVATE
+            | SWP_FRAMECHANGED,
         )
+
     except Exception:
         pass
 
@@ -540,30 +632,49 @@ def resolve_path(path_or_name: str) -> Path | None:
         return None
 
     path = Path(path_or_name)
+
     if path.is_absolute():
         return path
+
     return PROJECT_DIR / path
 
 
 def get_alert_wav_path() -> Path:
     custom_path = resolve_path(CUSTOM_ALERT_WAV)
+
     if custom_path and custom_path.exists():
         return custom_path
+
     return DEFAULT_ALERT_WAV
 
 
-def create_wav_file(path: Path, sequence: list[tuple[int | None, float, float]]) -> None:
+def create_wav_file(
+    path: Path,
+    sequence: list[tuple[int | None, float, float]],
+) -> None:
     """Create a simple mono WAV file from frequency/duration/volume tuples."""
     sample_rate = 44100
     frames: list[bytes] = []
 
     for frequency, duration, volume in sequence:
         total = int(sample_rate * duration)
+
         for i in range(total):
             if frequency is None:
                 value = 0
             else:
-                value = int(32767 * volume * math.sin(2 * math.pi * frequency * i / sample_rate))
+                value = int(
+                    32767
+                    * volume
+                    * math.sin(
+                        2
+                        * math.pi
+                        * frequency
+                        * i
+                        / sample_rate
+                    )
+                )
+
             frames.append(struct.pack("<h", value))
 
     with wave.open(str(path), "wb") as wav:
@@ -587,15 +698,21 @@ def ensure_sound_files() -> None:
         )
 
     if not SILENCE_WAV.exists():
-        create_wav_file(SILENCE_WAV, [(None, 0.15, 0)])
+        create_wav_file(
+            SILENCE_WAV,
+            [(None, 0.15, 0)],
+        )
 
 
 def play_silence_sync() -> None:
     try:
         winsound.PlaySound(
             str(SILENCE_WAV),
-            winsound.SND_FILENAME | winsound.SND_SYNC | winsound.SND_NODEFAULT,
+            winsound.SND_FILENAME
+            | winsound.SND_SYNC
+            | winsound.SND_NODEFAULT,
         )
+
     except Exception:
         pass
 
@@ -604,21 +721,31 @@ def play_alert() -> None:
     try:
         if AUDIO_WARMUP_ENABLED:
             play_silence_sync()
+
         winsound.PlaySound(
             str(get_alert_wav_path()),
-            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
+            winsound.SND_FILENAME
+            | winsound.SND_ASYNC
+            | winsound.SND_NODEFAULT,
         )
+
     except Exception:
         try:
-            winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+            winsound.MessageBeep(
+                winsound.MB_ICONEXCLAMATION,
+            )
         except Exception:
             pass
 
 
 def stop_alert_sound() -> None:
     try:
-        winsound.PlaySound(None, getattr(winsound, "SND_PURGE", 0))
+        winsound.PlaySound(
+            None,
+            getattr(winsound, "SND_PURGE", 0),
+        )
         return
+
     except Exception:
         pass
 
@@ -633,39 +760,214 @@ def stop_alert_sound() -> None:
 # =============================================================================
 
 
-def load_state() -> dict[str, float]:
-    if SAVE_FILE.exists():
-        try:
-            with SAVE_FILE.open("r", encoding="utf-8") as file:
-                return json.load(file)
-        except Exception:
-            pass
+def default_state() -> dict[str, float | str]:
+    now = time.time()
 
     return {
-        "load_seconds": 0,
-        "continuous_seconds": 0,
-        "last_ts": time.time(),
-        "last_alert": 0,
-        "last_audio_warm": 0,
+        "load_seconds": 0.0,
+        "continuous_seconds": 0.0,
+        "last_ts": now,
+        "last_alert": 0.0,
+        "last_audio_warm": 0.0,
+
+        # running = normal application operation
+        # sleeping = Windows put the computer into sleep/hibernate
+        # shutdown = Windows was shutting down/restarting
+        "session_status": "running",
+
+        # Used to mark the start of a sleep period.
+        "sleep_start_ts": 0.0,
     }
 
 
-def save_state(state: dict[str, float]) -> None:
+def load_state() -> dict[str, float | str]:
+    if not SAVE_FILE.exists():
+        return default_state()
+
     try:
-        with SAVE_FILE.open("w", encoding="utf-8") as file:
-            json.dump(state, file, ensure_ascii=False, indent=2)
+        with SAVE_FILE.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            loaded = json.load(file)
+
+        if not isinstance(loaded, dict):
+            return default_state()
+
+        state = default_state()
+
+        # Keep only known values and validate basic types.
+        for key in (
+            "load_seconds",
+            "continuous_seconds",
+            "last_ts",
+            "last_alert",
+            "last_audio_warm",
+            "sleep_start_ts",
+        ):
+            value = loaded.get(key)
+
+            if isinstance(value, (int, float)):
+                state[key] = float(value)
+
+        session_status = loaded.get("session_status")
+
+        if session_status in (
+            "running",
+            "sleeping",
+            "shutdown",
+        ):
+            state["session_status"] = session_status
+
+        return state
+
     except Exception:
-        pass
+        return default_state()
+
+
+def save_state(state: dict[str, float | str]) -> None:
+    """Atomically save current timer state to persistent storage."""
+    temp_file = SAVE_FILE.with_suffix(".tmp")
+
+    try:
+        with temp_file.open(
+            "w",
+            encoding="utf-8",
+        ) as file:
+            json.dump(
+                state,
+                file,
+                ensure_ascii=False,
+                indent=2,
+            )
+
+            # Flush Python's buffered data before replacing the old state file.
+            file.flush()
+
+        temp_file.replace(SAVE_FILE)
+
+    except Exception:
+        try:
+            if temp_file.exists():
+                temp_file.unlink()
+        except Exception:
+            pass
 
 
 def fmt_time(seconds: float) -> str:
-    seconds_int = max(0, int(seconds))
-    minutes, seconds_int = divmod(seconds_int, 60)
-    hours, minutes = divmod(minutes, 60)
+    seconds_int = max(
+        0,
+        int(seconds),
+    )
+
+    minutes, seconds_int = divmod(
+        seconds_int,
+        60,
+    )
+
+    hours, minutes = divmod(
+        minutes,
+        60,
+    )
 
     if hours > 0:
         return f"{hours:02d}:{minutes:02d}:{seconds_int:02d}"
+
     return f"{minutes:02d}:{seconds_int:02d}"
+
+
+def apply_rest_seconds(
+    state: dict[str, float | str],
+    rest_seconds: float,
+) -> None:
+    """Subtract rest from accumulated load without allowing negative load."""
+    if rest_seconds <= 0:
+        return
+
+    load = float(state["load_seconds"])
+
+    load -= rest_seconds * REST_COEFFICIENT
+
+    state["load_seconds"] = max(
+        0.0,
+        load,
+    )
+
+    # Any real break long enough to reach this path ends continuous work.
+    state["continuous_seconds"] = 0.0
+
+
+def process_saved_system_rest(
+    state: dict[str, float | str],
+) -> None:
+    """Account for time spent in sleep or shutdown since the last persistent save."""
+    status = state.get("session_status")
+
+    if status not in (
+        "sleeping",
+        "shutdown",
+    ):
+        # A normal running state means the application was not closed by
+        # the Windows power/session manager, so do not invent rest time.
+        state["last_ts"] = time.time()
+        return
+
+    now = time.time()
+    last_ts = float(state.get("last_ts", now))
+
+    elapsed = now - last_ts
+
+    # Clock changes backwards should never create negative rest.
+    if elapsed < 0:
+        elapsed = 0.0
+
+    apply_rest_seconds(
+        state,
+        elapsed,
+    )
+
+    state["continuous_seconds"] = 0.0
+    state["last_ts"] = now
+    state["session_status"] = "running"
+    state["sleep_start_ts"] = 0.0
+
+    # This is an event-based save, not a periodic save.
+    # It preserves the corrected load immediately after wake/start.
+    save_state(state)
+
+
+def advance_state_before_transition(
+    state: dict[str, float | str],
+) -> None:
+    """Account for the small active/rest interval since the last main-loop update."""
+    now = time.time()
+    previous_ts = float(state.get("last_ts", now))
+
+    delta = now - previous_ts
+
+    if delta < 0:
+        delta = 0.0
+
+    # System transitions normally occur shortly after the last loop iteration.
+    # Keep the safety limit for this normal in-memory interval only.
+    if delta > 300:
+        delta = 300
+
+    idle_seconds = get_idle_seconds()
+    is_active = idle_seconds < IDLE_AFTER_SECONDS
+
+    if is_active:
+        state["load_seconds"] = float(state["load_seconds"]) + delta
+        state["continuous_seconds"] = (
+            float(state["continuous_seconds"]) + delta
+        )
+    else:
+        apply_rest_seconds(
+            state,
+            delta,
+        )
+
+    state["last_ts"] = now
 
 
 # =============================================================================
@@ -673,7 +975,13 @@ def fmt_time(seconds: float) -> str:
 # =============================================================================
 
 ensure_sound_files()
+
 state = load_state()
+
+# If Windows previously saved the application as sleeping/shutdown,
+# the time between that save and this launch/resume is treated as rest.
+process_saved_system_rest(state)
+
 atexit.register(lambda: save_state(state))
 
 root = tk.Tk()
@@ -683,73 +991,136 @@ root.attributes("-topmost", True)
 root.configure(bg=INFO_WINDOW_BG_COLOR)
 
 try:
-    root.attributes("-alpha", INFO_WINDOW_ALPHA)
+    root.attributes(
+        "-alpha",
+        INFO_WINDOW_ALPHA,
+    )
 except tk.TclError:
     pass
 
+
 screen_width = root.winfo_screenwidth()
-info_x = screen_width - INFO_WINDOW_WIDTH - INFO_WINDOW_X_OFFSET
+
+info_x = (
+    screen_width
+    - INFO_WINDOW_WIDTH
+    - INFO_WINDOW_X_OFFSET
+)
+
 info_y = INFO_WINDOW_Y
-root.geometry(f"{INFO_WINDOW_WIDTH}x{INFO_WINDOW_HEIGHT}+{info_x}+{info_y}")
+
+root.geometry(
+    f"{INFO_WINDOW_WIDTH}x{INFO_WINDOW_HEIGHT}+{info_x}+{info_y}"
+)
+
 
 info_label = tk.Label(
     root,
     text="",
     bg=INFO_WINDOW_BG_COLOR,
     fg=INFO_WINDOW_TEXT_COLOR,
-    font=(INFO_FONT_FAMILY, INFO_FONT_SIZE, INFO_FONT_WEIGHT),
+    font=(
+        INFO_FONT_FAMILY,
+        INFO_FONT_SIZE,
+        INFO_FONT_WEIGHT,
+    ),
     justify="left",
     padx=14,
     pady=10,
 )
-info_label.pack(fill="both", expand=True)
+
+info_label.pack(
+    fill="both",
+    expand=True,
+)
+
 
 warning_shadow_root = tk.Toplevel(root)
 warning_shadow_root.overrideredirect(True)
 warning_shadow_root.attributes("-topmost", True)
-warning_shadow_root.configure(bg=CENTER_TRANSPARENT_COLOR)
+warning_shadow_root.configure(
+    bg=CENTER_TRANSPARENT_COLOR,
+)
+
 
 warning_text_root = tk.Toplevel(root)
 warning_text_root.overrideredirect(True)
 warning_text_root.attributes("-topmost", True)
-warning_text_root.configure(bg=CENTER_TRANSPARENT_COLOR)
+warning_text_root.configure(
+    bg=CENTER_TRANSPARENT_COLOR,
+)
 
-for warning_window in (warning_shadow_root, warning_text_root):
+
+for warning_window in (
+    warning_shadow_root,
+    warning_text_root,
+):
     try:
-        warning_window.attributes("-transparentcolor", CENTER_TRANSPARENT_COLOR)
+        warning_window.attributes(
+            "-transparentcolor",
+            CENTER_TRANSPARENT_COLOR,
+        )
     except tk.TclError:
         pass
 
+
 try:
-    warning_shadow_root.attributes("-alpha", CENTER_WARNING_SHADOW_ALPHA)
-    warning_text_root.attributes("-alpha", CENTER_WARNING_TEXT_ALPHA)
+    warning_shadow_root.attributes(
+        "-alpha",
+        CENTER_WARNING_SHADOW_ALPHA,
+    )
+
+    warning_text_root.attributes(
+        "-alpha",
+        CENTER_WARNING_TEXT_ALPHA,
+    )
+
 except tk.TclError:
     pass
+
 
 warning_shadow_label = tk.Label(
     warning_shadow_root,
     text="",
     bg=CENTER_TRANSPARENT_COLOR,
     fg=CENTER_WARNING_SHADOW_COLOR,
-    font=(CENTER_WARNING_FONT_FAMILY, CENTER_WARNING_FONT_SIZE, CENTER_WARNING_FONT_WEIGHT),
+    font=(
+        CENTER_WARNING_FONT_FAMILY,
+        CENTER_WARNING_FONT_SIZE,
+        CENTER_WARNING_FONT_WEIGHT,
+    ),
     justify="center",
     padx=0,
     pady=0,
 )
+
 
 warning_text_label = tk.Label(
     warning_text_root,
     text="",
     bg=CENTER_TRANSPARENT_COLOR,
     fg=CENTER_WARNING_TEXT_COLOR,
-    font=(CENTER_WARNING_FONT_FAMILY, CENTER_WARNING_FONT_SIZE, CENTER_WARNING_FONT_WEIGHT),
+    font=(
+        CENTER_WARNING_FONT_FAMILY,
+        CENTER_WARNING_FONT_SIZE,
+        CENTER_WARNING_FONT_WEIGHT,
+    ),
     justify="center",
     padx=0,
     pady=0,
 )
 
-warning_shadow_label.place(x=CENTER_WARNING_PADDING, y=CENTER_WARNING_PADDING)
-warning_text_label.place(x=CENTER_WARNING_PADDING, y=CENTER_WARNING_PADDING)
+
+warning_shadow_label.place(
+    x=CENTER_WARNING_PADDING,
+    y=CENTER_WARNING_PADDING,
+)
+
+warning_text_label.place(
+    x=CENTER_WARNING_PADDING,
+    y=CENTER_WARNING_PADDING,
+)
+
 
 # Start hidden. The windows will be shown with deiconify() only when a warning is needed.
 # This keeps the screen clean and avoids unnecessary redraw work while there is no warning.
@@ -762,21 +1133,197 @@ last_center_warning_type: str | None = None
 last_info_text: str | None = None
 last_state_save_ts = 0.0
 last_click_through_apply_ts = 0.0
+
 warning_style_after_id: str | None = None
 
+# Set when Windows requests shutdown/restart.
+# Keeping it true prevents a later atexit save from changing the state back to "running".
+shutdown_requested = False
 
-def normalize_warning(message: str, warning_type: str) -> str:
-    if not CENTER_WARNING_USE_SIMPLE_TEXT:
-        return message
 
-    if warning_type == "hard":
-        return t("hard_warning_simple")
-    return t("break_warning_simple")
+# =============================================================================
+# WINDOWS POWER / SESSION EVENTS
+# =============================================================================
+
+
+def handle_power_suspend() -> None:
+    """Save state immediately before Windows enters sleep/hibernate."""
+    global shutdown_requested
+
+    advance_state_before_transition(state)
+
+    state["session_status"] = "sleeping"
+    state["sleep_start_ts"] = time.time()
+    state["last_ts"] = state["sleep_start_ts"]
+
+    shutdown_requested = False
+
+    save_state(state)
+
+    hide_center_warning()
+
+
+def handle_power_resume() -> None:
+    """Convert the entire sleep interval into rest and resume normal timing."""
+    status = state.get("session_status")
+
+    if status == "sleeping":
+        now = time.time()
+        last_ts = float(state.get("last_ts", now))
+
+        rest_seconds = now - last_ts
+
+        if rest_seconds < 0:
+            rest_seconds = 0.0
+
+        apply_rest_seconds(
+            state,
+            rest_seconds,
+        )
+
+        state["continuous_seconds"] = 0.0
+        state["last_ts"] = now
+        state["session_status"] = "running"
+        state["sleep_start_ts"] = 0.0
+        state["last_alert"] = 0.0
+
+        save_state(state)
+
+    else:
+        # A resume message without a matching saved suspend state can occur
+        # after application startup or unusual Windows power transitions.
+        state["last_ts"] = time.time()
+
+
+def handle_windows_shutdown() -> None:
+    """Save state immediately before Windows shuts down or restarts."""
+    global shutdown_requested
+
+    if shutdown_requested:
+        return
+
+    advance_state_before_transition(state)
+
+    now = time.time()
+
+    state["session_status"] = "shutdown"
+    state["last_ts"] = now
+    state["sleep_start_ts"] = 0.0
+
+    shutdown_requested = True
+
+    save_state(state)
+
+    hide_center_warning()
+
+
+def install_windows_power_message_handler(
+    widget: tk.Misc,
+) -> None:
+    """Install one lightweight native WndProc for Windows power/session events.
+
+    The callback runs only when Windows sends one of the handled system messages.
+    It does not install a global mouse hook and therefore does not add continuous
+    CPU work to the normal timer loop.
+    """
+    hwnd = _get_root_hwnd(widget)
+
+    if not hwnd:
+        return
+
+    hwnd_int = _hwnd_int(hwnd)
+
+    if hwnd_int in _system_wndprocs:
+        return
+
+    try:
+        old_proc = GetWindowLongPtr(
+            hwnd,
+            GWL_WNDPROC,
+        )
+
+        if not old_proc:
+            return
+
+        _system_original_wndprocs[hwnd_int] = old_proc
+
+        def proc(
+            h,
+            msg,
+            w_param,
+            l_param,
+            _hwnd_int=hwnd_int,
+        ):
+            if msg == WM_POWERBROADCAST:
+                if w_param == PBT_APMSUSPEND:
+                    handle_power_suspend()
+                    return 1
+
+                if w_param in (
+                    PBT_APMRESUMEAUTOMATIC,
+                    PBT_APMRESUMESUSPEND,
+                ):
+                    handle_power_resume()
+                    return 1
+
+            elif msg == WM_QUERYENDSESSION:
+                # Windows asks whether the application allows the session to end.
+                # Save first, then allow the normal shutdown/restart to continue.
+                handle_windows_shutdown()
+                return 1
+
+            elif msg == WM_ENDSESSION:
+                if w_param:
+                    # WM_QUERYENDSESSION is normally received first. This second
+                    # save is a safety net if Windows completes the session close.
+                    handle_windows_shutdown()
+
+                return 0
+
+            old = _system_original_wndprocs.get(_hwnd_int)
+
+            if old:
+                return user32.CallWindowProcW(
+                    old,
+                    h,
+                    msg,
+                    w_param,
+                    l_param,
+                )
+
+            return 0
+
+        new_proc = WNDPROC(proc)
+
+        _system_wndprocs[hwnd_int] = new_proc
+
+        SetWindowLongPtr(
+            hwnd,
+            GWL_WNDPROC,
+            LONG_PTR(
+                ctypes.cast(
+                    new_proc,
+                    ctypes.c_void_p,
+                ).value
+            ),
+        )
+
+    except Exception:
+        pass
+
+
+# =============================================================================
+# OVERLAY HELPERS
+# =============================================================================
 
 
 def apply_info_window_click_through() -> None:
     if INFO_WINDOW_CLICK_THROUGH:
-        make_window_click_through(root, enabled=True, alpha=INFO_WINDOW_ALPHA)
+        make_window_click_through(
+            root,
+            enabled=True,
+            alpha=INFO_WINDOW_ALPHA,
+        )
 
 
 def apply_center_warning_click_through() -> None:
@@ -785,8 +1332,15 @@ def apply_center_warning_click_through() -> None:
 
     # Use the warning-specific lightweight path. It preserves Tkinter's
     # transparent color and text alpha instead of replacing them through ctypes.
-    make_warning_window_click_through(warning_text_root, enabled=True)
-    make_warning_window_click_through(warning_shadow_root, enabled=True)
+    make_warning_window_click_through(
+        warning_text_root,
+        enabled=True,
+    )
+
+    make_warning_window_click_through(
+        warning_shadow_root,
+        enabled=True,
+    )
 
 
 def schedule_center_warning_click_through_reapply() -> None:
@@ -805,14 +1359,19 @@ def schedule_center_warning_click_through_reapply() -> None:
 
     if warning_style_after_id is not None:
         try:
-            root.after_cancel(warning_style_after_id)
+            root.after_cancel(
+                warning_style_after_id,
+            )
         except Exception:
             pass
+
         warning_style_after_id = None
 
     def reapply_if_still_visible() -> None:
         global warning_style_after_id
+
         warning_style_after_id = None
+
         if center_warning_is_visible:
             apply_center_warning_click_through()
 
@@ -827,10 +1386,31 @@ def apply_click_through_to_overlays() -> None:
     apply_center_warning_click_through()
 
 
-def show_center_warning(message: str, warning_type: str) -> None:
-    global center_warning_is_visible, last_center_warning_text, last_center_warning_type
+def normalize_warning(
+    message: str,
+    warning_type: str,
+) -> str:
+    if not CENTER_WARNING_USE_SIMPLE_TEXT:
+        return message
 
-    display_text = normalize_warning(message, warning_type)
+    if warning_type == "hard":
+        return t("hard_warning_simple")
+
+    return t("break_warning_simple")
+
+
+def show_center_warning(
+    message: str,
+    warning_type: str,
+) -> None:
+    global center_warning_is_visible
+    global last_center_warning_text
+    global last_center_warning_type
+
+    display_text = normalize_warning(
+        message,
+        warning_type,
+    )
 
     # Do not redraw/recenter/reapply click-through every second if the warning did not change.
     # This was the main source of high CPU usage on some Windows systems.
@@ -841,63 +1421,136 @@ def show_center_warning(message: str, warning_type: str) -> None:
     ):
         return
 
-    font_config = (CENTER_WARNING_FONT_FAMILY, CENTER_WARNING_FONT_SIZE, CENTER_WARNING_FONT_WEIGHT)
+    font_config = (
+        CENTER_WARNING_FONT_FAMILY,
+        CENTER_WARNING_FONT_SIZE,
+        CENTER_WARNING_FONT_WEIGHT,
+    )
 
-    warning_text_label.config(text=display_text, fg=CENTER_WARNING_TEXT_COLOR, font=font_config)
-    warning_shadow_label.config(text=display_text, fg=CENTER_WARNING_SHADOW_COLOR, font=font_config)
+    warning_text_label.config(
+        text=display_text,
+        fg=CENTER_WARNING_TEXT_COLOR,
+        font=font_config,
+    )
+
+    warning_shadow_label.config(
+        text=display_text,
+        fg=CENTER_WARNING_SHADOW_COLOR,
+        font=font_config,
+    )
 
     try:
-        warning_text_root.attributes("-transparentcolor", CENTER_TRANSPARENT_COLOR)
-        warning_shadow_root.attributes("-transparentcolor", CENTER_TRANSPARENT_COLOR)
-        warning_text_root.attributes("-alpha", CENTER_WARNING_TEXT_ALPHA)
-        warning_shadow_root.attributes("-alpha", CENTER_WARNING_SHADOW_ALPHA)
+        warning_text_root.attributes(
+            "-transparentcolor",
+            CENTER_TRANSPARENT_COLOR,
+        )
+
+        warning_shadow_root.attributes(
+            "-transparentcolor",
+            CENTER_TRANSPARENT_COLOR,
+        )
+
+        warning_text_root.attributes(
+            "-alpha",
+            CENTER_WARNING_TEXT_ALPHA,
+        )
+
+        warning_shadow_root.attributes(
+            "-alpha",
+            CENTER_WARNING_SHADOW_ALPHA,
+        )
+
     except tk.TclError:
         pass
 
     warning_text_root.update_idletasks()
+
     text_width = warning_text_label.winfo_reqwidth()
     text_height = warning_text_label.winfo_reqheight()
 
-    window_width = text_width + CENTER_WARNING_PADDING * 2
-    window_height = text_height + CENTER_WARNING_PADDING * 2
+    window_width = (
+        text_width
+        + CENTER_WARNING_PADDING * 2
+    )
+
+    window_height = (
+        text_height
+        + CENTER_WARNING_PADDING * 2
+    )
 
     screen_width = warning_text_root.winfo_screenwidth()
     screen_height = warning_text_root.winfo_screenheight()
-    x = (screen_width - window_width) // 2
-    y = (screen_height - window_height) // 2
 
-    warning_text_root.geometry(f"{window_width}x{window_height}+{x}+{y}")
+    x = (
+        screen_width
+        - window_width
+    ) // 2
+
+    y = (
+        screen_height
+        - window_height
+    ) // 2
+
+    warning_text_root.geometry(
+        f"{window_width}x{window_height}+{x}+{y}"
+    )
 
     if CENTER_WARNING_SHADOW_ENABLED:
-        shadow_x = x + CENTER_WARNING_SHADOW_OFFSET_X
-        shadow_y = y + CENTER_WARNING_SHADOW_OFFSET_Y
-        warning_shadow_root.geometry(f"{window_width}x{window_height}+{shadow_x}+{shadow_y}")
+        shadow_x = (
+            x
+            + CENTER_WARNING_SHADOW_OFFSET_X
+        )
+
+        shadow_y = (
+            y
+            + CENTER_WARNING_SHADOW_OFFSET_Y
+        )
+
+        warning_shadow_root.geometry(
+            f"{window_width}x{window_height}+{shadow_x}+{shadow_y}"
+        )
+
         warning_shadow_root.deiconify()
         warning_shadow_root.lift()
-        warning_shadow_root.attributes("-topmost", True)
+        warning_shadow_root.attributes(
+            "-topmost",
+            True,
+        )
+
     else:
         warning_shadow_root.withdraw()
 
     warning_text_root.deiconify()
     warning_text_root.lift()
-    warning_text_root.attributes("-topmost", True)
+
+    warning_text_root.attributes(
+        "-topmost",
+        True,
+    )
 
     # Apply only after the warning is mapped. This is the key difference from the
     # previous version: no permanent off-screen window and no per-second refresh.
     schedule_center_warning_click_through_reapply()
+
     center_warning_is_visible = True
     last_center_warning_text = display_text
     last_center_warning_type = warning_type
 
 
 def hide_center_warning() -> None:
-    global center_warning_is_visible, last_center_warning_text, last_center_warning_type, warning_style_after_id
+    global center_warning_is_visible
+    global last_center_warning_text
+    global last_center_warning_type
+    global warning_style_after_id
 
     if warning_style_after_id is not None:
         try:
-            root.after_cancel(warning_style_after_id)
+            root.after_cancel(
+                warning_style_after_id,
+            )
         except Exception:
             pass
+
         warning_style_after_id = None
 
     if not center_warning_is_visible:
@@ -923,13 +1576,22 @@ def hide_center_warning() -> None:
 
 
 def update() -> None:
-    global last_info_text, last_state_save_ts, last_click_through_apply_ts
+    global last_info_text
+    global last_state_save_ts
+    global last_click_through_apply_ts
 
     now = time.time()
-    delta = now - state["last_ts"]
+
+    delta = now - float(
+        state["last_ts"]
+    )
 
     if delta < 0:
-        delta = 0
+        delta = 0.0
+
+    # This limit protects the normal in-memory loop against unusual delays.
+    # It is intentionally NOT used for sleep/shutdown intervals, because those
+    # intervals are measured separately as real rest time.
     if delta > 300:
         delta = 300
 
@@ -937,21 +1599,51 @@ def update() -> None:
     is_active = idle_seconds < IDLE_AFTER_SECONDS
 
     if is_active:
-        state["load_seconds"] += delta
-        state["continuous_seconds"] += delta
+        state["load_seconds"] = (
+            float(state["load_seconds"])
+            + delta
+        )
+
+        state["continuous_seconds"] = (
+            float(state["continuous_seconds"])
+            + delta
+        )
+
         mode = t("work")
+
     else:
-        state["load_seconds"] -= delta * REST_COEFFICIENT
-        state["load_seconds"] = max(0, state["load_seconds"])
-        state["continuous_seconds"] = 0
+        apply_rest_seconds(
+            state,
+            delta,
+        )
+
         mode = t("rest")
 
     state["last_ts"] = now
 
-    load = state["load_seconds"]
-    continuous = state["continuous_seconds"]
-    needed_rest = load / REST_COEFFICIENT
-    percent = min(999, int((load / WORK_LIMIT_SECONDS) * 100))
+    load = float(
+        state["load_seconds"]
+    )
+
+    continuous = float(
+        state["continuous_seconds"]
+    )
+
+    needed_rest = (
+        load
+        / REST_COEFFICIENT
+    )
+
+    percent = min(
+        999,
+        int(
+            (
+                load
+                / WORK_LIMIT_SECONDS
+            )
+            * 100
+        ),
+    )
 
     warning = ""
     warning_type = "soft"
@@ -965,52 +1657,113 @@ def update() -> None:
         warning_type = "hard"
 
     display_warning = warning
-    if SHOW_WARNING_ONLY_WHILE_ACTIVE and not is_active:
+
+    if (
+        SHOW_WARNING_ONLY_WHILE_ACTIVE
+        and not is_active
+    ):
         display_warning = ""
 
     if display_warning:
-        show_center_warning(display_warning, warning_type)
+        show_center_warning(
+            display_warning,
+            warning_type,
+        )
     else:
         hide_center_warning()
-        state["last_alert"] = 0
+        state["last_alert"] = 0.0
 
     # Optional periodic silent playback can wake some audio devices that sleep when idle.
     # It is disabled from the hot path when AUDIO_WARMUP_ENABLED is False.
-    if AUDIO_WARMUP_ENABLED and now - state.get("last_audio_warm", 0) >= AUDIO_WARMUP_INTERVAL_SECONDS:
+    if (
+        AUDIO_WARMUP_ENABLED
+        and now - float(
+            state.get(
+                "last_audio_warm",
+                0.0,
+            )
+        )
+        >= AUDIO_WARMUP_INTERVAL_SECONDS
+    ):
         play_silence_sync()
+
         state["last_audio_warm"] = now
 
-    if display_warning and now - state.get("last_alert", 0) >= ALERT_REPEAT_SECONDS:
+    if (
+        display_warning
+        and now - float(
+            state.get(
+                "last_alert",
+                0.0,
+            )
+        )
+        >= ALERT_REPEAT_SECONDS
+    ):
         play_alert()
+
         state["last_alert"] = now
 
     info_text = (
         f"{mode}\n"
-        f"{t('load')}: {fmt_time(load)} / {fmt_time(WORK_LIMIT_SECONDS)}  ({percent}%)\n"
-        f"{t('continuous')}: {fmt_time(continuous)} / {fmt_time(HARD_CONTINUOUS_LIMIT_SECONDS)}\n"
+        f"{t('load')}: "
+        f"{fmt_time(load)} / "
+        f"{fmt_time(WORK_LIMIT_SECONDS)}  "
+        f"({percent}%)\n"
+        f"{t('continuous')}: "
+        f"{fmt_time(continuous)} / "
+        f"{fmt_time(HARD_CONTINUOUS_LIMIT_SECONDS)}\n"
         f"{t('reset_hint', time=fmt_time(needed_rest))}\n"
         f"{display_warning}"
     )
+
     if info_text != last_info_text:
-        info_label.config(text=info_text)
+        info_label.config(
+            text=info_text,
+        )
+
         last_info_text = info_text
 
     if (
         CLICK_THROUGH_REAPPLY_EVERY_UPDATE
-        and now - last_click_through_apply_ts >= CLICK_THROUGH_REFRESH_SECONDS
+        and now - last_click_through_apply_ts
+        >= CLICK_THROUGH_REFRESH_SECONDS
     ):
         apply_click_through_to_overlays()
+
         last_click_through_apply_ts = now
 
-    if now - last_state_save_ts >= STATE_SAVE_INTERVAL_SECONDS:
+    # Set STATE_SAVE_INTERVAL_SECONDS = 0 to completely disable periodic writes.
+    if (
+        STATE_SAVE_INTERVAL_SECONDS > 0
+        and now - last_state_save_ts
+        >= STATE_SAVE_INTERVAL_SECONDS
+    ):
         save_state(state)
+
         last_state_save_ts = now
 
-    root.after(UPDATE_INTERVAL_MS, update)
+    root.after(
+        UPDATE_INTERVAL_MS,
+        update,
+    )
 
+
+# =============================================================================
+# STARTUP
+# =============================================================================
 
 # Apply click-through after Tk has created native handles.
 # The center warning styles are applied when the warning is actually shown.
-root.after(200, apply_info_window_click_through)
+root.after(
+    200,
+    apply_info_window_click_through,
+)
+
+# Install the Windows power/session handler after Tk has created the HWND.
+root.after(
+    250,
+    lambda: install_windows_power_message_handler(root),
+)
+
 update()
 root.mainloop()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Added system sleep, shutdown and reboot aware state tracking.
+- Added automatic rest-time calculation after sleep, shutdown or reboot.
+- Added persistent timer state across system power transitions.
+- Added atomic state file updates to reduce the risk of corrupted state data.
+
 ## 1.0.0
 
 - Initial public project structure.
